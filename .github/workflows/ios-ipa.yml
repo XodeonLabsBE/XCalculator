@@ -1,0 +1,60 @@
+name: Build unsigned iOS IPA
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'XCalculator.xcodeproj/**'
+      - 'XCalculator/**'
+      - '.github/workflows/ios-ipa.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-unsigned-ipa:
+    name: Build XCalculator IPA
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build unsigned iOS app
+        run: >-
+          xcodebuild
+          -project XCalculator.xcodeproj
+          -scheme XCalculator
+          -configuration Release
+          -sdk iphoneos
+          -derivedDataPath build/DerivedData
+          CODE_SIGNING_ALLOWED=NO
+          build
+
+      - name: Package and verify unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/XCalculator.app"
+          test -d "$APP_PATH"
+          EXECUTABLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP_PATH/Info.plist")
+          test -n "$EXECUTABLE"
+          test -f "$APP_PATH/$EXECUTABLE"
+          PACKAGE_DIR="$RUNNER_TEMP/xcalculator-ipa"
+          mkdir -p "$PACKAGE_DIR/Payload"
+          ditto "$APP_PATH" "$PACKAGE_DIR/Payload/XCalculator.app"
+          ditto -c -k --sequesterRsrc --keepParent "$PACKAGE_DIR/Payload" build/XCalculator-unsigned.ipa
+          unzip -l build/XCalculator-unsigned.ipa | grep 'Payload/XCalculator.app/Info.plist'
+          unzip -l build/XCalculator-unsigned.ipa | grep "Payload/XCalculator.app/$EXECUTABLE"
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: XCalculator-unsigned-IPA
+          path: build/XCalculator-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
