@@ -11,93 +11,212 @@ struct CalculationRecord: Codable, Identifiable, Equatable {
 
 @MainActor
 final class CalculatorModel: ObservableObject {
-    @Published var expression = ""
+    @Published private(set) var expression = ""
     @Published private(set) var result: Double?
     @Published private(set) var errorMessage: String?
     @Published private(set) var history: [CalculationRecord] = []
     @Published private(set) var memory: Double = 0
-    @Published var usesRadians = false
-    @Published var hapticsEnabled = true
+    @Published var usesRadians: Bool {
+        didSet {
+            guard usesRadians != oldValue else { return }
+            UserDefaults.standard.set(usesRadians, forKey: Self.angleKey)
+            errorMessage = nil
+            justEvaluated = false
+            updatePreview()
+            haptics.play(.selection)
+        }
+    }
 
+    let haptics = CalculatorHaptics()
     private var justEvaluated = false
     private let historyKey = "xcalculator.history.v1"
+    private static let angleKey = "xcalculator.radians"
+    private static let operators = "+-*/^"
 
     init() {
+        usesRadians = UserDefaults.standard.bool(forKey: Self.angleKey)
         if let data = UserDefaults.standard.data(forKey: historyKey),
            let saved = try? JSONDecoder().decode([CalculationRecord].self, from: data) {
             history = saved
         }
     }
 
-    var resultText: String {
-        guard let result else { return expression.isEmpty ? "0" : "—" }
-        return Self.format(result)
+    var lcdText: String {
+        if errorMessage != nil { return "Err" }
+        if expression.isEmpty { return "0" }
+        if expression == "-" { return "-0" }
+        // Keep the decimal point and any trailing zeros until the entry is committed.
+        if !justEvaluated, expression.count <= 17 {
+            let digits = expression.dropFirst(expression.hasPrefix("-") ? 1 : 0)
+            if digits.allSatisfy({ $0.isNumber || $0 == "." }) { return expression }
+        }
+        if let result { return Self.machineNumber(result) }
+        // An operator is waiting for its right operand. Keep the left side visible.
+        if let last = expression.last, Self.operators.contains(last) {
+            let prefix = expression.dropLast().reversed().drop(while: { Self.operators.contains($0) })
+            if let left = try? evaluate(String(prefix.reversed())) {
+                return Self.machineNumber(left)
+            }
+            return "0"
+        }
+        return expression.last == "(" ? "0" : "Err"
     }
 
     var expressionText: String {
-        expression
-            .replacingOccurrences(of: "*", with: "×")
+        Self.displayExpression(expression) + (justEvaluated ? " =" : "")
+    }
+
+    static func displayExpression(_ text: String) -> String {
+        text.replacingOccurrences(of: "*", with: "×")
             .replacingOccurrences(of: "/", with: "÷")
             .replacingOccurrences(of: "-", with: "−")
+            .replacingOccurrences(of: ".", with: ",")
+            .replacingOccurrences(of: "sqrt(", with: "√(")
     }
 
     func press(_ key: String) {
-        haptic()
-        errorMessage = nil
-
         switch key {
-        case "AC":
-            expression = ""
-            result = nil
-            justEvaluated = false
-        case "⌫":
-            if !expression.isEmpty { expression.removeLast() }
-            justEvaluated = false
-            updatePreview()
-        case "=": evaluateAndSave()
-        case "±":
-            if expression.isEmpty { expression = "-" }
-            else { expression = "-(\(expression))" }
-            justEvaluated = false
-            updatePreview()
-        case "()":
-            let opens = expression.filter { $0 == "(" }.count
-            let closes = expression.filter { $0 == ")" }.count
-            append(opens > closes ? ")" : "(", startsNewEntry: false)
-        case "M+": memory += result ?? 0
-        case "M−": memory -= result ?? 0
-        case "MR": append(Self.machineNumber(memory), startsNewEntry: true)
-        case "MC": memory = 0
-        case "rad": usesRadians.toggle()
+        case "=":
+            evaluateAndSave()
+        case "rad":
+            usesRadians.toggle()
+        case "MC":
+            memory = 0
+            haptics.play(.clear)
+        case "M+", "M−":
+            guard let result else { haptics.play(.rejected); return }
+            let next = memory + (key == "M+" ? result : -result)
+            guard next.isFinite else { haptics.play(.error); return }
+            memory = next
+            haptics.play(.memory)
         default:
-            let isOperator = ["+", "-", "*", "/", "^"].contains(key)
-            append(key, startsNewEntry: !isOperator)
+            guard let (next, feedback) = edit(key),
+                  next.count < expression.count || Self.completed(next).count <= 256 else {
+                haptics.play(.rejected)
+                return
+            }
+            expression = next
+            justEvaluated = false
+            errorMessage = nil
+            updatePreview()
+            haptics.play(feedback)
         }
     }
 
-    func append(_ token: String, startsNewEntry: Bool) {
-        if justEvaluated {
-            if startsNewEntry { expression = "" }
-            else if let result { expression = Self.machineNumber(result) }
-            justEvaluated = false
+    private func edit(_ key: String) -> (String, CalculatorHaptics.Event)? {
+        if key == "AC" { return ("", .clear) }
+        if key == "⌫" {
+            var text = expression
+            guard let removed = text.popLast() else { return nil }
+            if removed == "(" {
+                while let char = text.last, char.isLowercase { text.removeLast() }
+            }
+            return (text, .backspace)
+        }
+        if key == "C" {
+            guard !justEvaluated, errorMessage == nil else { return ("", .clear) }
+            return (String(expression[..<Self.operandStart(in: expression)]), .backspace)
         }
 
-        if ["+", "-", "*", "/", "^"].contains(token),
-           let last = expression.last, ["+", "-", "*", "/", "^"].contains(String(last)) {
-            expression.removeLast()
+        let isDigit = key.count == 1 && key.first?.isNumber == true
+        let isNewValue = isDigit || [".", "π", "e", "MR"].contains(key)
+        var text = expression
+        if justEvaluated, let result {
+            text = isNewValue ? "" : Self.machineNumber(result)
+            if result < 0 && ["^", "!"].contains(key) { text = "(" + text + ")" }
+        } else if errorMessage != nil && (isNewValue || key.hasSuffix("(")) {
+            text = ""
         }
-        expression += token
-        updatePreview()
+
+        let last = text.last ?? " "
+        let endsNumber = last.isNumber || last == "."
+        let endsValue = endsNumber || ")!%πe".contains(last)
+        if isDigit || key == "." {
+            if endsValue && !endsNumber { text += "*" }
+            let literal = text.reversed().prefix { $0.isNumber || $0 == "." }
+            if key == "." {
+                guard !literal.contains(".") else { return nil }
+                return (text + (literal.isEmpty ? "0." : "."), .decimal)
+            }
+            if literal.count == 1, literal.first == "0" { text.removeLast() }
+            return (text + key, .digit)
+        }
+        if key.count == 1, let symbol = key.first, Self.operators.contains(symbol) {
+            if symbol == "-" && "*/^".contains(last) { return (text + key, .operation) }
+            while let trailing = text.last, Self.operators.contains(trailing) { text.removeLast() }
+            if text.isEmpty || text.last == "(" {
+                guard symbol == "-" else { return nil }
+            }
+            return (text + key, .operation)
+        }
+        switch key {
+        case "±":
+            let start = Self.operandStart(in: text)
+            if text[start...].hasPrefix("-") { text.remove(at: start) }
+            else { text.insert("-", at: start) }
+            return (text, .operation)
+        case "!", "%":
+            guard endsValue else { return nil }
+            return (text + key, .function)
+        case "π", "e":
+            return (text + (endsValue ? "*" : "") + key, .function)
+        case "MR":
+            let start = Self.operandStart(in: text)
+            return (String(text[..<start]) + Self.machineNumber(memory), .memory)
+        case "()":
+            if endsValue && Self.openCount(in: text) > 0 { return (text + ")", .function) }
+            return (text + (endsValue ? "*(" : "("), .function)
+        default:
+            guard key.hasSuffix("(") else { return nil }
+            if endsValue {
+                let start = Self.operandStart(in: text)
+                return (String(text[..<start]) + key + String(text[start...]) + ")", .function)
+            }
+            return (text + key, .function)
+        }
+    }
+
+    // Find the last operand without splitting a function, unary sign or exponent.
+    private static func operandStart(in text: String) -> String.Index {
+        var depth = 0
+        for index in text.indices.reversed() {
+            let char = text[index]
+            if char == ")" { depth += 1 }
+            if char == "(" {
+                if depth == 0 { return text.index(after: index) }
+                depth -= 1
+            }
+            guard depth == 0, operators.contains(char) else { continue }
+            if char == "-" || char == "+" {
+                if index == text.startIndex { continue }
+                let previous = text[text.index(before: index)]
+                if previous == "E" || previous == "(" || operators.contains(previous) { continue }
+            }
+            return text.index(after: index)
+        }
+        return text.startIndex
+    }
+
+    private static func openCount(in text: String) -> Int {
+        text.reduce(0) { count, char in
+            count + (char == "(" ? 1 : char == ")" ? -1 : 0)
+        }
+    }
+
+    private static func completed(_ text: String) -> String {
+        text + String(repeating: ")", count: max(0, openCount(in: text)))
     }
 
     func deleteHistory(at offsets: IndexSet) {
         history.remove(atOffsets: offsets)
         persistHistory()
+        haptics.play(.backspace)
     }
 
     func clearHistory() {
         history.removeAll()
         persistHistory()
+        haptics.play(.clear)
     }
 
     func restore(_ item: CalculationRecord) {
@@ -105,49 +224,47 @@ final class CalculatorModel: ObservableObject {
         errorMessage = nil
         justEvaluated = false
         updatePreview()
+        haptics.play(.restore)
     }
 
     func copyResult() {
         guard let result else { return }
         UIPasteboard.general.string = Self.machineNumber(result)
-        if hapticsEnabled { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+        haptics.play(.copied)
     }
 
-    func formattedHistoryResult(_ value: Double) -> String { Self.format(value) }
+    private func evaluate(_ text: String) throws -> Double {
+        var parser = ExpressionParser(expression: Self.completed(text), usesRadians: usesRadians)
+        let value = try parser.parse()
+        guard value.isFinite else { throw CalculatorError.outOfRange }
+        return value
+    }
 
     private func evaluateAndSave() {
-        guard !expression.isEmpty else { return }
+        guard !expression.isEmpty else { haptics.play(.rejected); return }
         do {
-            var parser = ExpressionParser(expression: expression, usesRadians: usesRadians)
-            let value = try parser.parse()
-            guard value.isFinite else { throw CalculatorError.outOfRange }
+            let value = try evaluate(expression)
             result = value
-            let item = CalculationRecord(expression: expression, result: Self.format(value), date: Date())
-            history.insert(item, at: 0)
-            history = Array(history.prefix(150))
-            persistHistory()
+            errorMessage = nil
+            if !justEvaluated {
+                expression = Self.completed(expression)
+                let item = CalculationRecord(expression: expression, result: Self.format(value), date: Date())
+                history.insert(item, at: 0)
+                history = Array(history.prefix(150))
+                persistHistory()
+            }
             justEvaluated = true
+            haptics.play(.result)
         } catch {
+            justEvaluated = false
             errorMessage = error.localizedDescription
             result = nil
-            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            haptics.play(.error)
         }
     }
 
     private func updatePreview() {
-        guard !expression.isEmpty else { result = nil; errorMessage = nil; return }
-        do {
-            var parser = ExpressionParser(expression: expression, usesRadians: usesRadians)
-            let value = try parser.parse()
-            result = value.isFinite ? value : nil
-        } catch {
-            result = nil
-        }
-    }
-
-    private func haptic() {
-        guard hapticsEnabled else { return }
-        UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.62)
+        result = expression.isEmpty ? nil : (try? evaluate(expression))
     }
 
     private func persistHistory() {
@@ -157,20 +274,19 @@ final class CalculatorModel: ObservableObject {
 
     static func machineNumber(_ value: Double) -> String {
         if value == 0 { return "0" }
-        return String(format: "%.15g", locale: Locale(identifier: "en_US_POSIX"), value)
+        let number = String(format: "%.15g", value)
+        let parts = number.lowercased().split(separator: "e")
+        guard parts.count == 2, let exponent = Int(parts[1]) else { return number }
+        return String(parts[0]) + "E" + String(exponent)
     }
 
-    static func format(_ value: Double) -> String {
+    private static func format(_ value: Double) -> String {
         let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
         formatter.locale = .current
-        formatter.maximumFractionDigits = 10
-        formatter.minimumFractionDigits = 0
+        formatter.numberStyle = abs(value) >= 1e12 || (abs(value) < 1e-8 && value != 0) ? .scientific : .decimal
+        formatter.usesSignificantDigits = true
+        formatter.maximumSignificantDigits = 15
         formatter.usesGroupingSeparator = true
-        if abs(value) >= 1e12 || (abs(value) < 1e-8 && value != 0) {
-            formatter.numberStyle = .scientific
-            formatter.maximumFractionDigits = 6
-        }
         return formatter.string(from: NSNumber(value: value)) ?? machineNumber(value)
     }
 }
@@ -286,7 +402,14 @@ private struct ExpressionParser {
             if characters[index] == "." { dots += 1 }
             index += 1
         }
+        if take("E") {
+            if !take("-") { _ = take("+") }
+            let exponentStart = index
+            while index < characters.count, characters[index].isNumber { index += 1 }
+            guard index > exponentStart else { throw CalculatorError.invalidExpression }
+        }
         guard dots <= 1, let value = Double(String(characters[start..<index])) else { throw CalculatorError.invalidExpression }
+        try checkFinite(value)
         return value
     }
 
@@ -297,12 +420,15 @@ private struct ExpressionParser {
     }
 
     private mutating func apply(_ name: String, to value: Double) throws -> Double {
-        let angle = usesRadians ? value : value * .pi / 180
+        let angle = usesRadians ? value : value.truncatingRemainder(dividingBy: 360) * .pi / 180
+        let quadrant = angle.truncatingRemainder(dividingBy: .pi)
         let result: Double
         switch name {
-        case "sin": result = sin(angle)
-        case "cos": result = cos(angle)
-        case "tan": result = tan(angle)
+        case "sin": result = quadrant == 0 ? 0 : sin(angle)
+        case "cos": result = abs(quadrant) == .pi / 2 ? 0 : cos(angle)
+        case "tan":
+            guard abs(quadrant) != .pi / 2 else { throw CalculatorError.domain }
+            result = quadrant == 0 ? 0 : tan(angle)
         case "asin": result = asin(value) * (usesRadians ? 1 : 180 / .pi)
         case "acos": result = acos(value) * (usesRadians ? 1 : 180 / .pi)
         case "atan": result = atan(value) * (usesRadians ? 1 : 180 / .pi)

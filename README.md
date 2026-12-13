@@ -1,28 +1,32 @@
 # xCalculator
 
-Une calculatrice iPhone et iPad native, en français, avec fonctions scientifiques, historique local et touches Liquid Glass discrètes pour les commandes principales.
+xCalculator est une calculatrice pour iPhone et iPad à partir d’iOS 17. Les calculs et l’historique restent sur l’appareil.
 
-## Fonctions
+## Écran et clavier
 
-- Calculs enchaînés avec parenthèses, priorités opératoires, pourcentages, puissances, racines et factorielle.
-- Trigonométrie directe et inverse avec choix degrés/radians, logarithmes, `π`, `e` et valeur absolue.
-- Mémoire M+, M−, MR et MC, presse-papiers, vibrations légères réglables et historique local effaçable.
-- Thème système, clair ou sombre ; mise en page adaptée à l’iPhone et à l’iPad.
-- Les contrôles de navigation utilisent Liquid Glass sur iOS 26 et un matériau système adapté sur iOS 17 à 25. Le clavier reste opaque pour garder les chiffres lisibles, conformément aux conseils d’Apple sur la hiérarchie des matériaux.
-- Aucun compte, publicité, suivi, réseau ou service externe.
+Le résultat s’affiche sur une ligne de chiffres à sept segments. Les petits traits en haut séparent les milliers. Le point en bas marque les décimales. À gauche, `M` indique une valeur en mémoire, `−` un nombre négatif et `E` une erreur. La ligne sous l’écran affiche le calcul ou le message d’erreur. L’icône de copie place le résultat dans le presse-papiers.
+
+- Utilise `⌫` pour retirer le dernier caractère, `C` pour effacer la dernière entrée et `AC` pour remettre le calcul à zéro.
+- Utilise `M+` ou `M−` pour modifier la mémoire, `MR` pour la rappeler et `MC` pour la vider.
+- Touche **Scientifique** pour afficher la trigonométrie, les logarithmes, les puissances, les constantes, les parenthèses et la factorielle. La touche **DEG/RAD** change l’unité des angles et actualise l’aperçu.
+- Touche l’horloge pour retrouver les derniers calculs. Sélectionne une ligne pour reprendre le calcul.
+
+Les touches utilisent Liquid Glass sur iOS 26 et un effet de relief sur les versions antérieures.
+
+## Retours haptiques
+
+Ouvre **Réglages → Retours haptiques** sur un appareil compatible. Choisis une intensité de frappe douce, normale ou forte. Les quatre boutons d’aperçu permettent de sentir les retours de saisie, d’opération, de résultat et d’erreur sans modifier le calcul.
+
+Les touches de mémoire, l’effacement, les changements de mode, l’historique et la copie ont également un retour tactile. Le bouton **Activer les retours** permet de couper tous les retours émis par l’app.
 
 ## Générer l’IPA
 
-Ce dossier contient le projet Xcode et le workflow GitHub Actions. Un push sur `main` compile une IPA non signée sur un runner macOS 26, vérifie l’exécutable de l’app et publie le fichier comme artefact Actions (conservé 30 jours). Le script `build-unsigned-ipa.sh` permet aussi de produire la même IPA directement sur un Mac avec Xcode 26 ou plus récent.
+Le workflow [Build unsigned iOS IPA](https://github.com/XodeonLabsBE/XCalculator/actions/workflows/ios-ipa.yml) compile l’app pour iOS quand le projet ou son code change sur `main`. Dans une exécution terminée, télécharge l’archive **XCalculator-unsigned-IPA** et extrais `XCalculator-unsigned.ipa`. Le fichier doit être signé pour l’installation, par exemple avec Sideloadly.
 
-Sur un Mac avec Xcode installé :
+Pour générer le fichier sur un Mac avec Xcode 26, lance cette commande à la racine du dépôt.
 
 ```bash
-cd XCalculator
-chmod +x build-unsigned-ipa.sh
-./build-unsigned-ipa.sh
+bash build-unsigned-ipa.sh
 ```
 
-L’IPA non signé peut ensuite être signé et installé avec Sideloadly et un compte Apple gratuit. Une signature gratuite doit être renouvelée périodiquement. Aucun compte Apple Developer payant n’est requis pour cette installation personnelle.
-
-Pour une IPA réellement compilée, reconnecte le constructeur d’applications mobile Manus afin qu’il puisse lancer une compilation macOS à distance. Le dépôt XOS existant avait été compilé par GitHub Actions sur un runner macOS ; cette méthode enverrait le nouveau code sur GitHub, ce que tu as demandé d’éviter.
+Le fichier est créé dans `build/XCalculator-unsigned.ipa`.
