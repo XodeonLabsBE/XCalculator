@@ -1,8 +1,8 @@
 import SwiftUI
 
 private enum XCalcPalette {
-    static let accent = Color(red: 1.0, green: 0.62, blue: 0.25)
-    static let blue = Color(red: 0.43, green: 0.67, blue: 1.0)
+    static let accent = Color(red: 0.18, green: 0.31, blue: 0.70)
+    static let blue = Color(red: 0.16, green: 0.35, blue: 0.78)
     static func background(_ scheme: ColorScheme) -> Color { scheme == .dark ? Color(red: 0.055, green: 0.063, blue: 0.082) : Color(red: 0.945, green: 0.952, blue: 0.971) }
     static func surface(_ scheme: ColorScheme) -> Color { scheme == .dark ? Color(red: 0.105, green: 0.12, blue: 0.15) : .white }
     static func key(_ scheme: ColorScheme) -> Color { scheme == .dark ? Color(red: 0.15, green: 0.168, blue: 0.205) : Color(red: 0.91, green: 0.922, blue: 0.944) }
@@ -54,7 +54,7 @@ struct CalculatorView: View {
     var body: some View {
         GeometryReader { geometry in
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 20) {
+                VStack(spacing: showsScientific ? 11 : 17) {
                     header
                     if geometry.size.width > 760 {
                         HStack(alignment: .center, spacing: 34) {
@@ -62,12 +62,12 @@ struct CalculatorView: View {
                             controls.frame(maxWidth: 500)
                         }
                     } else {
-                        display.frame(minHeight: 150, maxHeight: 205)
+                        display.frame(height: showsScientific ? 108 : 158)
                         controls
                     }
                     footer
                 }
-                .padding(.horizontal, geometry.size.width > 760 ? 34 : 21)
+                .padding(.horizontal, geometry.size.width > 760 ? 34 : (showsScientific ? 13 : 21))
                 .padding(.top, 14)
                 .padding(.bottom, 25)
                 .frame(maxWidth: 960)
@@ -127,7 +127,7 @@ struct CalculatorView: View {
     }
 
     private var display: some View {
-        VStack(alignment: .trailing, spacing: 12) {
+        VStack(alignment: .trailing, spacing: 8) {
             HStack {
                 Text(showsScientific ? (calculator.usesRadians ? "MODE SCIENTIFIQUE · RAD" : "MODE SCIENTIFIQUE · DEG") : "CALCUL")
                     .font(.system(size: 9, weight: .bold, design: .rounded))
@@ -145,16 +145,16 @@ struct CalculatorView: View {
             Spacer(minLength: 3)
             ScrollView(.horizontal, showsIndicators: false) {
                 Text(calculator.expressionText.isEmpty ? "0" : calculator.expressionText)
-                    .font(.system(size: 21, weight: .medium, design: .rounded))
+                    .font(.system(size: showsScientific ? 15 : 19, weight: .medium, design: .monospaced))
                     .foregroundStyle(XCalcPalette.secondaryText(colorScheme))
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
             }
             Text(calculator.errorMessage ?? calculator.resultText)
-                .font(.system(size: 48, weight: .medium, design: .rounded))
+                .font(.system(size: showsScientific ? 36 : 49, weight: .medium, design: .monospaced))
                 .tracking(-1.6)
-                .foregroundStyle(calculator.errorMessage == nil ? Color.primary : Color.red.opacity(0.9))
+                .foregroundStyle(calculator.errorMessage == nil ? Color.black : Color.red.opacity(0.9))
                 .lineLimit(1)
                 .minimumScaleFactor(0.48)
                 .contentTransition(.numericText())
@@ -176,16 +176,22 @@ struct CalculatorView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .trailing)
+        .background {
+            RoundedRectangle(cornerRadius: 17, style: .continuous)
+                .fill(LinearGradient(colors: [Color(red: 0.84, green: 0.92, blue: 0.88), Color(red: 0.74, green: 0.84, blue: 0.80)], startPoint: .top, endPoint: .bottom))
+                .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).strokeBorder(Color(red: 0.33, green: 0.40, blue: 0.37).opacity(0.52), lineWidth: 1.2))
+                .shadow(color: .black.opacity(0.10), radius: 5, x: 0, y: 3)
+        }
         .accessibilityElement(children: .contain)
     }
 
     private var controls: some View {
-        VStack(spacing: 13) {
+        VStack(spacing: showsScientific ? 7 : 10) {
             if showsScientific {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 5), spacing: 5) {
                     ForEach(scientificKeys) { key in
                         CalculatorKeyView(key: KeyDefinition(title: key.input == "rad" ? (calculator.usesRadians ? "RAD" : "DEG") : key.title, input: key.input, style: key.style), compact: true, memory: calculator.memory != 0)
                             .environmentObject(calculator)
@@ -193,9 +199,9 @@ struct CalculatorView: View {
                 }
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 11), count: 4), spacing: 11) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: showsScientific ? 6 : 9), count: 4), spacing: showsScientific ? 6 : 9) {
                 ForEach(basicKeys) { key in
-                    CalculatorKeyView(key: key, compact: false, memory: calculator.memory != 0)
+                    CalculatorKeyView(key: key, compact: showsScientific, memory: calculator.memory != 0)
                         .environmentObject(calculator)
                 }
             }
@@ -236,21 +242,18 @@ private struct CalculatorKeyView: View {
 
     private var foreground: Color {
         switch key.style {
-        case .operation, .equals: .white
-        case .function, .memory: XCalcPalette.blue
-        case .utility: XCalcPalette.accent
-        case .number: colorScheme == .dark ? Color.white.opacity(0.94) : Color(red: 0.12, green: 0.14, blue: 0.19)
+        case .operation, .equals, .function, .memory, .utility, .number: .white
         }
     }
 
     private var fill: Color {
         switch key.style {
-        case .operation: XCalcPalette.accent.opacity(colorScheme == .dark ? 0.92 : 0.94)
-        case .equals: XCalcPalette.accent
-        case .utility: XCalcPalette.key(colorScheme).opacity(colorScheme == .dark ? 0.84 : 0.95)
-        case .function: XCalcPalette.key(colorScheme).opacity(colorScheme == .dark ? 0.72 : 0.88)
-        case .memory: XCalcPalette.key(colorScheme).opacity(colorScheme == .dark ? 0.52 : 0.72)
-        case .number: XCalcPalette.key(colorScheme)
+        case .operation: XCalcPalette.blue
+        case .equals: Color(red: 0.12, green: 0.29, blue: 0.66)
+        case .utility: key.title == "AC" ? Color(red: 0.84, green: 0.22, blue: 0.32) : Color(red: 0.76, green: 0.18, blue: 0.28)
+        case .function: XCalcPalette.blue.opacity(0.88)
+        case .memory: Color(red: 0.13, green: 0.29, blue: 0.62)
+        case .number: XCalcPalette.blue
         }
     }
 
@@ -262,13 +265,14 @@ private struct CalculatorKeyView: View {
                 .font(.system(size: compact ? 12 : (key.style == .number ? 23 : 19), weight: key.style == .number ? .medium : .semibold, design: .rounded))
                 .foregroundStyle(foreground)
                 .frame(maxWidth: .infinity)
-                .frame(height: compact ? 39 : 65)
-                .background(fill, in: RoundedRectangle(cornerRadius: compact ? 12 : 20, style: .continuous))
+                .frame(height: compact ? 33 : 56)
+                .background(fill.gradient, in: RoundedRectangle(cornerRadius: compact ? 10 : 16, style: .continuous))
                 .overlay {
                     RoundedRectangle(cornerRadius: compact ? 12 : 20, style: .continuous)
                         .strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.055 : 0.72), lineWidth: 0.7)
                 }
-                .shadow(color: key.style == .equals ? XCalcPalette.accent.opacity(0.26) : .black.opacity(colorScheme == .dark ? 0.12 : 0.035), radius: 8, x: 0, y: 4)
+                .shadow(color: fill.opacity(0.30), radius: 4, x: 0, y: 3)
+                .xKeyGlass(fill: fill, compact: compact)
                 .contentShape(RoundedRectangle(cornerRadius: compact ? 12 : 20, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -400,6 +404,23 @@ private struct LiquidGlassCapsule: ViewModifier {
     }
 }
 
+private struct LiquidGlassKey: ViewModifier {
+    let tint: Color
+    let compact: Bool
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: compact ? 10 : 16, style: .continuous)
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular.tint(tint.opacity(0.24)).interactive(), in: shape)
+        } else {
+            content.background(.ultraThinMaterial.opacity(0.32), in: shape)
+                .overlay(shape.fill(tint.opacity(0.30)))
+                .overlay(shape.strokeBorder(.white.opacity(0.34), lineWidth: 0.8))
+        }
+    }
+}
+
 private extension View {
     func xLiquidGlass() -> some View { modifier(LiquidGlassCapsule()) }
+    func xKeyGlass(fill: Color, compact: Bool) -> some View { modifier(LiquidGlassKey(tint: fill, compact: compact)) }
 }
