@@ -91,7 +91,7 @@ struct LCDReadout: View {
                 continue
             }
             if column > 0, column < integerCount, (integerCount - column).isMultiple(of: 3) {
-                let tick = polygon([(-4, -7), (2, -7), (-3, 8), (-6, 8)])
+                let tick = polygon([(-1, -7), (5, -7), (0, 8), (-3, 8)])
                 context.fill(tick, with: .color(color))
             }
             var digit = context

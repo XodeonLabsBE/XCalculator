@@ -53,8 +53,7 @@ final class CalculatorModel: ObservableObject {
         if let result { return Self.machineNumber(result) }
         // An operator is waiting for its right operand. Keep the left side visible.
         if let last = expression.last, Self.operators.contains(last) {
-            let prefix = expression.dropLast().reversed().drop(while: { Self.operators.contains($0) })
-            if let left = try? evaluate(String(prefix.reversed())) {
+            if let left = try? evaluate(Self.removingOperators(from: expression)) {
                 return Self.machineNumber(left)
             }
             return "0"
@@ -63,7 +62,14 @@ final class CalculatorModel: ObservableObject {
     }
 
     var expressionText: String {
-        Self.displayExpression(expression) + (justEvaluated ? " =" : "")
+        if !justEvaluated && result != nil && expression == lcdText { return "" }
+        return Self.displayExpression(expression) + (justEvaluated ? " =" : "")
+    }
+
+    private static func removingOperators(from expression: String) -> String {
+        var text = expression
+        while let last = text.last, operators.contains(last) { text.removeLast() }
+        return text
     }
 
     static func displayExpression(_ text: String) -> String {
@@ -143,7 +149,7 @@ final class CalculatorModel: ObservableObject {
         }
         if key.count == 1, let symbol = key.first, Self.operators.contains(symbol) {
             if symbol == "-" && "*/^".contains(last) { return (text + key, .operation) }
-            while let trailing = text.last, Self.operators.contains(trailing) { text.removeLast() }
+            text = Self.removingOperators(from: text)
             if text.isEmpty || text.last == "(" {
                 guard symbol == "-" else { return nil }
             }
