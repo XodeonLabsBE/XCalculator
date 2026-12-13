@@ -151,15 +151,24 @@ struct CalculatorView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
             }
-            Text(calculator.errorMessage ?? calculator.resultText)
-                .font(.system(size: showsScientific ? 36 : 49, weight: .medium, design: .monospaced))
-                .tracking(-1.6)
-                .foregroundStyle(calculator.errorMessage == nil ? Color.black : Color.red.opacity(0.9))
-                .lineLimit(1)
-                .minimumScaleFactor(0.48)
-                .contentTransition(.numericText())
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .accessibilityLabel(calculator.errorMessage ?? "Résultat : \(calculator.resultText)")
+            HStack(alignment: .center, spacing: 6) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(calculator.memory == 0 ? " " : "M")
+                    Image(systemName: "minus")
+                        .font(.system(size: 7, weight: .black))
+                    Text(calculator.errorMessage == nil ? " " : "E")
+                }
+                .font(.system(size: 9, weight: .black, design: .rounded))
+                .foregroundStyle(Color(red: 0.13, green: 0.20, blue: 0.17))
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LCDReadout(value: calculator.errorMessage ?? calculator.resultText, color: calculator.errorMessage == nil ? Color(red: 0.04, green: 0.07, blue: 0.06) : .red)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+            }
+            .frame(height: showsScientific ? 40 : 50)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(calculator.errorMessage ?? "Résultat : \(calculator.resultText)")
+            .contentTransition(.numericText())
             HStack {
                 Text(calculator.errorMessage == nil ? "PRÊT À CALCULER" : "VÉRIFIE TON EXPRESSION")
                     .font(.system(size: 8, weight: .semibold, design: .rounded))
@@ -289,6 +298,74 @@ private struct CalculatorKeyView: View {
         if key.input == "π" { return "Pi" }
         if key.input == "^" { return "Puissance" }
         return key.title.isEmpty ? "Mémoire" : key.title
+    }
+}
+
+private struct LCDReadout: View {
+    let value: String
+    let color: Color
+
+    var body: some View {
+        if value.allSatisfy({ $0.isNumber || $0 == "." || $0 == "-" }) {
+            HStack(spacing: 1) {
+                ForEach(Array(value.enumerated()), id: \.offset) { item in
+                    let character = item.element
+                    if character == "." {
+                        Circle().fill(color).frame(width: 5, height: 5).frame(width: 7, height: 46, alignment: .bottomTrailing)
+                    } else {
+                        LCDDigit(character: character, color: color)
+                            .frame(width: 25, height: 46)
+                    }
+                }
+            }
+            .fixedSize(horizontal: true, vertical: false)
+        } else {
+            Text(value)
+                .font(.system(size: 16, weight: .semibold, design: .monospaced))
+                .foregroundStyle(color)
+                .lineLimit(1)
+        }
+    }
+}
+
+private struct LCDDigit: View {
+    let character: Character
+    let color: Color
+
+    private var litSegments: Set<Int> {
+        switch character {
+        case "0": [0, 1, 2, 3, 4, 5]
+        case "1": [1, 2]
+        case "2": [0, 1, 3, 4, 6]
+        case "3": [0, 1, 2, 3, 6]
+        case "4": [1, 2, 5, 6]
+        case "5": [0, 2, 3, 5, 6]
+        case "6": [0, 2, 3, 4, 5, 6]
+        case "7": [0, 1, 2]
+        case "8": [0, 1, 2, 3, 4, 5, 6]
+        case "9": [0, 1, 2, 3, 5, 6]
+        case "-": [6]
+        default: []
+        }
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            let height = geometry.size.height
+            let thickness = min(width, height) * 0.12
+            ZStack {
+                ForEach(0..<7, id: \.self) { segment in
+                    Capsule()
+                        .fill(color.opacity(litSegments.contains(segment) ? 0.96 : 0.10))
+                        .frame(width: segment.isMultiple(of: 2) ? width * 0.60 : thickness,
+                               height: segment.isMultiple(of: 2) ? thickness : height * 0.34)
+                        .position(x: segment.isMultiple(of: 2) ? width / 2 : (segment == 1 || segment == 2 ? width - thickness / 2 : thickness / 2),
+                                  y: segment == 0 ? thickness / 2 : segment == 6 ? height / 2 : segment == 3 ? height - thickness / 2 : (segment == 1 || segment == 5 ? height * 0.27 : height * 0.73))
+                }
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 
